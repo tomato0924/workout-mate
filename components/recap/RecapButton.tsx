@@ -10,7 +10,7 @@ import classes from './RecapButton.module.css';
 
 /**
  * 연말 결산 바로가기 버튼 (연말 테마 기간: 11/20 ~ 1/31)
- * - 기본: 나의 결산 (운동 피드 우측 상단)
+ * - 기본: 나의 결산 (현재 대시보드에서는 RecapBanner가 대신함)
  * - groupId 지정 시: 해당 크루의 연말 시상식 (크루 화면 명칭 옆)
  */
 export function RecapButton({ groupId }: { groupId?: string }) {

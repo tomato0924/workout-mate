@@ -75,7 +75,7 @@ export function AiAssistantConnect() {
                 <Title order={4}>AI 비서 연결</Title>
             </Group>
             <Text size="sm" c="dimmed" mb="md">
-                카카오 PlayMCP(카카오 툴즈), ChatGPT, Claude 같은 AI 비서에게 말로 운동 기록을 남기고,
+                피클, 카카오 PlayMCP(카카오 툴즈), ChatGPT, Claude 같은 AI 비서에게 말로 운동 기록을 남기고,
                 크루 순위·대회 일정·공지를 물어볼 수 있어요.
             </Text>
 
