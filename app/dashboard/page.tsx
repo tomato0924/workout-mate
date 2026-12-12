@@ -5,7 +5,7 @@ import { IconChartBar, IconList } from '@tabler/icons-react';
 import { MyWorkoutTab } from '@/components/dashboard/MyWorkoutTab';
 import { FeedTab } from '@/components/dashboard/FeedTab';
 import { RecapBanner } from '@/components/recap/RecapBanner';
-import { RecapButton } from '@/components/recap/RecapButton';
+import { PickleConnectButton } from '@/components/pickle/PickleConnectButton';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
 
@@ -33,7 +33,7 @@ function DashboardContent() {
             <Stack>
                 <Group justify="space-between" wrap="nowrap">
                     <Title order={2}>운동 피드</Title>
-                    <RecapButton />
+                    <PickleConnectButton />
                 </Group>
                 <RecapBanner />
 
