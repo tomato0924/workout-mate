@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button, Center, Group, Loader, Stack, Text } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight, IconUsers } from '@tabler/icons-react';
+import { IconChevronLeft, IconChevronRight, IconTargetArrow, IconUsers } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { createClient } from '@/lib/supabase/client';
 import { RecapAvatar, ShareImageButton } from '@/components/recap/share';
@@ -473,6 +473,16 @@ export default function YearRecapPage() {
                 fullWidth
                 variant="light"
             />
+            <Button
+                component={Link}
+                href="/dashboard/goal-planner"
+                fullWidth
+                variant="gradient"
+                gradient={{ from: '#0f766e', to: '#7c3aed', deg: 120 }}
+                leftSection={<IconTargetArrow size={16} />}
+            >
+                AI 코치와 {year + 1}년 목표 세우기
+            </Button>
             <Button component={Link} href="/dashboard/groups" variant="default" fullWidth leftSection={<IconUsers size={16} />}>
                 내 크루 시상식 보러 가기
             </Button>
