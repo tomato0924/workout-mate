@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GEMINI_MODEL } from '@/lib/ai/gemini';
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from 'next/headers';
 import dayjs from 'dayjs';
@@ -117,7 +118,7 @@ export async function POST(req: NextRequest) {
             }, {})
         };
 
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
 
         const prompt = `
 # Role: 전문적인 AI 페이스메이커 (Fitness Coach)

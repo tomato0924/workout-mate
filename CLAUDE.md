@@ -21,7 +21,7 @@ npm run lint
 - UI: **Mantine v7** (`@mantine/core`, dates, carousel, dropzone, notifications) + `@tabler/icons-react`. Tailwind 없음.
 - 백엔드: **Supabase** (Postgres + Auth + Storage, RLS). 요구사항 문서의 Firebase Firestore 기술 스택은 채택되지 않았음.
 - 푸시 알림: Firebase Cloud Messaging (클라이언트 `firebase`, 서버 `firebase-admin`)
-- AI: Google Gemini (`@google/generative-ai`, 모델 `gemini-2.5-flash`)
+- AI: Google Gemini (`@google/generative-ai`, 모델 `gemini-4-hydrogen` 무료 티어). 모델 이름은 `lib/ai/gemini.ts`의 `GEMINI_MODEL` 한 곳에서 관리하며, 환경 변수 `GEMINI_MODEL`로 덮어쓸 수 있음
 - 기타: dayjs, recharts, react-markdown, xlsx(엑셀 내보내기), Vercel Analytics
 - 배포: Vercel (GitHub `main` 푸시 → 자동 배포), origin: github.com/tomato0924/workout-mate
 

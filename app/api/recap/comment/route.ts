@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GEMINI_MODEL } from '@/lib/ai/gemini';
 import { createClient } from '@/lib/supabase/server';
 import { getPersonalRecap } from '@/lib/recap/data';
 import { parseYearParam, TYPE_LABELS, formatKm, formatHours, WEEKDAY_LABELS, withHonorific } from '@/lib/recap/compute';
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
 { "title": "...", "message": "..." }
 `;
 
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
         const result = await model.generateContent(prompt);
         const text = result.response.text();
         const match = text.match(/```json\n([\s\S]*?)\n```/) || text.match(/{[\s\S]*}/);
