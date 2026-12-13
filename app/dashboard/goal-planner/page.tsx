@@ -31,6 +31,7 @@ import {
     type PlannerResponse,
 } from '@/lib/goal-planner';
 import type { PersonalGoal } from '@/types';
+import { currentGoalYear } from '@/lib/goals';
 
 type SavedState = { messages: PlannerMessage[]; proposal: PlannerProposal | null };
 
@@ -137,7 +138,7 @@ export default function GoalPlannerPage() {
             </Group>
 
             <Text size="sm" c="dimmed">
-                올해 운동 기록을 바탕으로 AI 코치와 이야기하며 내년 목표를 정해요. 마음에 드는 제안이 나오면 바로 내 목표로 적용할 수 있어요.
+                올해 운동 기록을 바탕으로 AI 코치와 이야기하며 내년 목표를 정해요. 마음에 드는 제안이 나오면 내년 목표로 예약할 수 있어요.
             </Text>
 
             <Stack gap="sm">
@@ -239,7 +240,8 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
     const supabase = createClient();
     const [drafts, setDrafts] = useState<DraftGoal[]>(proposal.goals.map(g => ({ ...g, selected: true })));
     const [overallGoal, setOverallGoal] = useState(proposal.overall_goal);
-    const [applyOverall, setApplyOverall] = useState(!!proposal.overall_goal);
+    // 종합 목표(user_profiles.overall_goal)는 연도 구분이 없어 저장하면 바로 AI 코칭에 반영됨 → 12월(예약)에는 기본 해제
+    const [applyOverall, setApplyOverall] = useState(!!proposal.overall_goal && !(nextYear > currentGoalYear()));
     const [current, setCurrent] = useState<PersonalGoal[]>([]);
     const [saving, setSaving] = useState(false);
     const [applied, setApplied] = useState(false);
@@ -253,17 +255,20 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
         setDrafts(prev => prev.map((d, idx) => (idx === i ? { ...d, ...patch } : d)));
 
     const selected = drafts.filter(d => d.selected && d.target_value > 0);
+    // 12월에는 예약(새해부터 적용), 1월에 세우면 바로 적용
+    const isReservation = nextYear > currentGoalYear();
 
     const apply = async () => {
         if (selected.length === 0 && !applyOverall) return;
         setSaving(true);
         try {
             for (const g of selected) {
-                const existing = current.find(c => c.activity_type === g.activity_type && c.period_type === g.period_type);
+                // 내년(nextYear) 목표로 저장: 올해 목표는 그대로 두고, 새해부터 적용됨
+                const existing = current.find(c => c.activity_type === g.activity_type && c.period_type === g.period_type && c.goal_year === nextYear);
                 const values = { target_value: g.target_value, metric_type: 'distance' as const, is_active: true };
                 const { error } = existing
                     ? await supabase.from('personal_goals').update(values).eq('id', existing.id)
-                    : await supabase.from('personal_goals').insert({ user_id: userId, activity_type: g.activity_type, period_type: g.period_type, ...values });
+                    : await supabase.from('personal_goals').insert({ user_id: userId, activity_type: g.activity_type, period_type: g.period_type, goal_year: nextYear, ...values });
                 if (error) throw error;
             }
             if (applyOverall && overallGoal.trim()) {
@@ -271,7 +276,10 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
                 if (error) throw error;
             }
             setApplied(true);
-            notifications.show({ message: `${nextYear}년 목표를 적용했어요! 💪`, color: 'green' });
+            notifications.show({
+                message: isReservation ? `${nextYear}년 목표를 예약했어요! 1월 1일부터 적용돼요 💪` : `${nextYear}년 목표를 적용했어요! 💪`,
+                color: 'green',
+            });
             const { data } = await supabase.from('personal_goals').select('*').eq('user_id', userId);
             setCurrent(data ?? []);
         } catch (e) {
@@ -291,7 +299,10 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
                 </Group>
 
                 {drafts.map((g, i) => {
-                    const existing = current.find(c => c.activity_type === g.activity_type && c.period_type === g.period_type);
+                    // 그 해에 적용될 기존 목표 (그 해 예약 목표, 없으면 이어지는 이전 연도 목표)
+                    const existing = current
+                        .filter(c => c.activity_type === g.activity_type && c.period_type === g.period_type && c.goal_year <= nextYear)
+                        .sort((a, b) => b.goal_year - a.goal_year)[0];
                     const unit = goalUnit(g.activity_type);
                     return (
                         <Paper key={`${g.activity_type}-${g.period_type}`} withBorder radius="md" p="sm">
@@ -319,7 +330,8 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
                             </Group>
                             {existing && (
                                 <Text size="xs" c="dimmed" mt={4}>
-                                    현재 목표 {existing.target_value}{unit}{existing.is_active ? '' : ' (꺼짐)'} → 적용 시 변경돼요
+                                    {existing.goal_year === nextYear ? `이미 예약한 ${nextYear}년 목표` : `${existing.goal_year}년 목표`} {existing.target_value}{unit}{existing.is_active ? '' : ' (꺼짐)'}
+                                    {existing.goal_year === nextYear ? ' → 적용 시 변경돼요' : ` → ${nextYear}년부터 새 목표로 바뀌어요`}
                                 </Text>
                             )}
                         </Paper>
@@ -332,13 +344,16 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
                             checked={applyOverall}
                             onChange={e => setApplyOverall(e.currentTarget.checked)}
                             label={<Text size="sm" fw={600}>종합 목표로도 저장</Text>}
+                            description={isReservation ? '종합 목표는 저장하면 지금 바로 바뀌고 AI 코칭에도 반영돼요' : undefined}
                         />
                         <Textarea autosize minRows={2} maxLength={200} value={overallGoal} onChange={e => setOverallGoal(e.currentTarget.value)} disabled={!applyOverall} />
                     </Stack>
                 )}
 
                 <Text size="xs" c="dimmed">
-                    적용하면 지금 바로 대시보드 목표에 반영돼요. 연간·월간·주간 진행률은 해당 기간의 기록으로 계산되니, 연간 목표는 1월 1일부터 새로 채워져요.
+                    {isReservation
+                        ? `올해 목표는 그대로 두고, ${nextYear}년 1월 1일부터 이 목표가 적용돼요. 예약한 목표는 내 정보 > 운동 목표 설정의 '${nextYear}년 (예약)'에서 고치거나 취소할 수 있어요.`
+                        : '적용하면 지금 바로 대시보드 목표에 반영돼요.'}
                 </Text>
 
                 <Group grow>
@@ -350,11 +365,13 @@ function ProposalCard({ proposal, userId, nextYear }: { proposal: PlannerProposa
                         loading={saving}
                         disabled={selected.length === 0 && !(applyOverall && overallGoal.trim())}
                     >
-                        {applied ? '다시 적용하기' : '내 목표로 적용하기'}
+                        {isReservation
+                            ? (applied ? '다시 예약하기' : `${nextYear}년 목표로 예약하기`)
+                            : (applied ? '다시 적용하기' : '내 목표로 적용하기')}
                     </Button>
                     {applied && (
-                        <Button component={Link} href="/dashboard" variant="light">
-                            대시보드에서 보기
+                        <Button component={Link} href={isReservation ? `/dashboard/profile?tab=goals&activity=${selected[0]?.activity_type ?? 'running'}&year=${nextYear}` : '/dashboard'} variant="light">
+                            {isReservation ? '예약한 목표 보기' : '대시보드에서 보기'}
                         </Button>
                     )}
                 </Group>

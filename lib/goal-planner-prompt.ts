@@ -10,11 +10,12 @@ import {
     type PlannerProposal,
 } from '@/lib/goal-planner';
 import type { WorkoutType } from '@/types';
+import { currentGoalYear, selectEffectiveGoals } from '@/lib/goals';
 
 const WORKOUT_TYPES: WorkoutType[] = ['running', 'swimming', 'cycling', 'hiking'];
 const PERIODS: PlannerGoal['period_type'][] = ['weekly', 'monthly', 'yearly'];
 
-type GoalRow = { activity_type: string; period_type: string; target_value: number; is_active: boolean };
+type GoalRow = { activity_type: string; period_type: string; target_value: number; is_active: boolean; goal_year: number };
 
 export function buildPlannerRequest(params: {
     recap: PersonalRecap;
@@ -34,10 +35,13 @@ export function buildPlannerRequest(params: {
         })
         .join('\n') || '- 기록 없음';
     const monthly = recap.monthly.map(m => `${m.month}월 ${m.count}회`).join(', ');
-    const currentGoals = (goals ?? [])
+    const formatGoals = (rows: GoalRow[]) => rows
         .filter(g => g.is_active && WORKOUT_TYPES.includes(g.activity_type as WorkoutType))
         .map(g => `- ${TYPE_LABELS[g.activity_type as WorkoutType]} ${g.period_type}: ${g.target_value}${goalUnit(g.activity_type as WorkoutType)}`)
         .join('\n') || '- 없음';
+    // 지금 적용 중인 목표와, 이미 예약해 둔 내년 목표를 구분해서 전달
+    const currentGoals = formatGoals(selectEffectiveGoals(goals ?? []));
+    const reservedGoals = formatGoals((goals ?? []).filter(g => g.goal_year === nextYear && g.goal_year > currentGoalYear()));
 
     const systemInstruction = `
 # Role
@@ -50,8 +54,10 @@ ${byType}
 - 러닝 최고 페이스: ${recap.bestRunPace ? `${formatPace(recap.bestRunPace.secondsPerKm)}/km (${formatKm(recap.bestRunPace.distance)}km)` : '없음'}
 - 참가 신청한 대회: ${recap.competitions.length > 0 ? recap.competitions.map(c => c.name).join(', ') : '없음'} (완주 여부는 알 수 없음)
 
-# 현재 설정된 목표 (단위: 수영 m, 그 외 km)
+# 지금 적용 중인 목표 (단위: 수영 m, 그 외 km)
 ${currentGoals}
+# 이미 예약해 둔 ${nextYear}년 목표 (이전 대화에서 저장했을 수 있음)
+${reservedGoals}
 - 종합 목표: ${overallGoal || '없음'}
 
 # 대화 방식

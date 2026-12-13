@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateContentStream } from '@/lib/ai/gemini';
+import { selectEffectiveGoals } from '@/lib/goals';
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from 'next/headers';
 import dayjs from 'dayjs';
@@ -81,12 +82,12 @@ export async function POST(req: NextRequest) {
             }, { status: 400 });
         }
 
-        // Fetch personal goals
-        const { data: personalGoals } = await supabase
+        // Fetch personal goals (올해 적용되는 목표만: 내년 예약 목표 제외)
+        const { data: goalRows } = await supabase
             .from('personal_goals')
             .select('*')
-            .eq('user_id', user.id)
-            .eq('is_active', true);
+            .eq('user_id', user.id);
+        const personalGoals = selectEffectiveGoals(goalRows ?? []);
 
         // Format workout data for AI
         const workoutSummary = workouts.map(w => ({

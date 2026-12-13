@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { REACTION_EMOJIS } from '@/lib/utils/constants';
+import { selectEffectiveGoals } from '@/lib/goals';
 import type { CompetitionType, WorkoutType } from '@/types';
 import type { McpUser } from './keys';
 import { canSeeWorkout, getMyCrews, resolveCrew, ToolInputError } from './access';
@@ -109,8 +110,9 @@ export function createWorkoutMateServer(user: McpUser, appOrigin: string): McpSe
             const sums = sumByType(rows);
 
             const goalPeriod = { week: 'weekly', month: 'monthly', year: 'yearly' }[p];
-            const { data: goals } = await admin.from('personal_goals').select('activity_type, target_value, metric_type')
-                .eq('user_id', user.id).eq('is_active', true).eq('period_type', goalPeriod).eq('metric_type', 'distance');
+            const { data: goalRows } = await admin.from('personal_goals').select('activity_type, period_type, target_value, metric_type, is_active, goal_year')
+                .eq('user_id', user.id).eq('period_type', goalPeriod).eq('metric_type', 'distance');
+            const goals = selectEffectiveGoals(goalRows ?? []); // 올해 적용 목표만 (내년 예약 목표 제외)
 
             const lines = [`## ${cell(honorific(user.nickname))}의 ${PERIOD_LABEL[p]} 운동 요약 (${start} ~ ${end})`];
             if (rows.length === 0) {
