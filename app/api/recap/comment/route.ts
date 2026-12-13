@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { generateContent } from '@/lib/ai/gemini';
 import { createClient } from '@/lib/supabase/server';
 import { getPersonalRecap } from '@/lib/recap/data';
 import { parseYearParam, TYPE_LABELS, formatKm, formatHours, WEEKDAY_LABELS, withHonorific } from '@/lib/recap/compute';
 
 export const dynamic = 'force-dynamic';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
 // 연말 결산 마지막 장에 들어갈 AI 한 해 한 줄 평 + 내년 응원
 export async function GET(req: NextRequest) {
@@ -56,8 +55,7 @@ export async function GET(req: NextRequest) {
 { "title": "...", "message": "..." }
 `;
 
-        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-        const result = await model.generateContent(prompt);
+        const result = await generateContent(prompt);
         const text = result.response.text();
         const match = text.match(/```json\n([\s\S]*?)\n```/) || text.match(/{[\s\S]*}/);
         if (!match) throw new Error('JSON parsing failed');

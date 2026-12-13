@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { generateContentStream } from '@/lib/ai/gemini';
 import { createClient } from "@/lib/supabase/server";
 import { cookies } from 'next/headers';
 import dayjs from 'dayjs';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 // GET: Fetch the latest AI coaching history
 export async function GET(req: NextRequest) {
@@ -117,7 +116,6 @@ export async function POST(req: NextRequest) {
             }, {})
         };
 
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
         const prompt = `
 # Role: 전문적인 AI 페이스메이커 (Fitness Coach)
@@ -188,7 +186,7 @@ ${workoutSummary.slice(-20).map(w => `- ${w.date}: ${w.type}, ${w.distance_km.to
 \`\`\`
 `;
 
-        const result = await model.generateContentStream(prompt);
+        const result = await generateContentStream(prompt);
 
         // Create a readable stream for the response
         const encoder = new TextEncoder();
