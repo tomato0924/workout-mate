@@ -30,7 +30,7 @@ npm run lint
 - `app/dashboard/` — 로그인 후 화면. `layout.tsx`가 공통 네비게이션(대시보드 / 크루 / 대회일정 / 내 정보 / 관리자).
   - `page.tsx`: 탭 `my_workout`(`components/dashboard/MyWorkoutTab.tsx`, 요약 캐러셀·목표·AI 코칭·AI 독려 메시지) / `feed`(`FeedTab.tsx`)
   - `groups/` 크루 목록·상세, `competitions/` 대회 캘린더·목록·상세 패널, `workouts/` 기록 작성·상세·수정, `profile/` 내 정보(아바타, 알림 설정, 엑셀 내보내기), `admin/` 관리자(`components/admin/*`)
-- `app/api/` — 서버 라우트. AI(`ai-workout-advice`, `analyze-workout-image`, `dashboard-encouragement`), 푸시(`notifications/push`), 관리자(`admin/*`), `signup`, `groups`, `workouts`.
+- `app/api/` — 서버 라우트. AI(`ai-workout-advice`, `analyze-workout-image`, `dashboard-encouragement`, `recap/comment`, `goal-planner` 내년 목표 수립 대화), 푸시(`notifications/push`), 관리자(`admin/*`), `signup`, `groups`, `workouts`.
 - `lib/supabase/` — `client.ts`(브라우저), `server.ts`(서버 컴포넌트/라우트, 쿠키), `admin.ts`(service role, **서버 전용**), `middleware.ts`(세션 갱신 + 보호 경로 리다이렉트)
 - `lib/firebase/` — `fcm.ts`(클라이언트 토큰 발급), `admin.ts`(서버 발송); `public/firebase-messaging-sw.js`(서비스 워커)
 - `lib/competitions.ts` — 대회 데이터 조회 헬퍼. `lib/utils/` — 상수·포맷(페이스 등)·헬퍼

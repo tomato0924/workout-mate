@@ -5,6 +5,7 @@ import { IconChartBar, IconList } from '@tabler/icons-react';
 import { MyWorkoutTab } from '@/components/dashboard/MyWorkoutTab';
 import { FeedTab } from '@/components/dashboard/FeedTab';
 import { RecapBanner } from '@/components/recap/RecapBanner';
+import { GoalPlannerBanner } from '@/components/recap/GoalPlannerBanner';
 import { PickleConnectButton } from '@/components/pickle/PickleConnectButton';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
@@ -36,6 +37,7 @@ function DashboardContent() {
                     <PickleConnectButton />
                 </Group>
                 <RecapBanner />
+                <GoalPlannerBanner />
 
                 <Tabs value={activeTab} onChange={handleTabChange} keepMounted={false}>
                     <Tabs.List>
