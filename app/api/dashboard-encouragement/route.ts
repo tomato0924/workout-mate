@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import { GEMINI_MODEL } from '@/lib/ai/gemini';
+import { generateContent } from '@/lib/ai/gemini';
 import { createClient } from "@/lib/supabase/server";
 import dayjs from 'dayjs';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 export async function GET(req: NextRequest) {
     try {
@@ -109,8 +107,7 @@ export async function GET(req: NextRequest) {
 }
 `;
 
-        const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
-        const result = await model.generateContent(prompt);
+        const result = await generateContent(prompt);
         const text = result.response.text();
         
         // Extract JSON
