@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState, useRef, Suspense } from 'react';
-import { Container, Title, Paper, Stack, Text, Group, Avatar, Badge, Button, Modal, TextInput, PasswordInput, FileButton, ActionIcon, Grid, SimpleGrid, LoadingOverlay, Divider, Tabs, Switch, NumberInput, Select, Textarea } from '@mantine/core';
+import { Container, Title, Paper, Stack, Text, Group, Avatar, Badge, Button, Modal, TextInput, PasswordInput, FileButton, ActionIcon, Grid, SimpleGrid, LoadingOverlay, Divider, Tabs, Switch, NumberInput, Select, Textarea, SegmentedControl, Alert } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
 import { IconMail, IconPhone, IconShieldCheck, IconPencil, IconCamera, IconLock, IconUpload, IconCheck, IconTarget, IconBellRinging, IconBellOff, IconDownload } from '@tabler/icons-react';
 import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { createClient } from '@/lib/supabase/client';
+import { currentGoalYear } from '@/lib/goals';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { UserProfile, PersonalGoal } from '@/types';
 import { WORKOUT_TYPES } from '@/lib/utils/constants';
@@ -71,6 +72,9 @@ function ProfileContent() {
     const [goalModalOpen, setGoalModalOpen] = useState(false);
     const [goals, setGoals] = useState<PersonalGoal[]>([]);
     const [draftGoals, setDraftGoals] = useState<Record<string, { target_value: number; is_active: boolean }>>({});
+    // 목표 연도: 올해 목표 편집 또는 내년 목표 예약 (lib/goals.ts 규칙)
+    const thisGoalYear = currentGoalYear();
+    const [editYear, setEditYear] = useState(thisGoalYear);
     const [activeTab, setActiveTab] = useState<string>('running');
     const [overallGoal, setOverallGoal] = useState('');
     const [overallGoalDirty, setOverallGoalDirty] = useState(false);
@@ -104,6 +108,10 @@ function ProfileContent() {
             if (activity && ['running', 'swimming', 'cycling', 'hiking'].includes(activity)) {
                 setActiveTab(activity);
             }
+            // ?year=내년 → 예약 목표 편집 (목표 플래너에서 이동)
+            const year = Number(searchParams.get('year'));
+            const thisYear = currentGoalYear();
+            if (year === thisYear || year === thisYear + 1) setEditYear(year);
         }
 
         // Handle focus=overall_goal parameter from AI Pacemaker redirect
@@ -152,6 +160,45 @@ function ProfileContent() {
         if (data) setGoals(data);
     };
 
+    // 편집 연도에 적용되는 목표: 그 연도 목표가 없으면 이전 연도 목표가 이어짐
+    const goalForYear = (type: string, period: string, year: number) =>
+        goals
+            .filter(g => g.activity_type === type && g.period_type === period && g.goal_year <= year)
+            .sort((a, b) => b.goal_year - a.goal_year)[0];
+
+    const handleEditYearChange = (value: string) => {
+        const year = Number(value);
+        if (year === editYear) return;
+        if (Object.keys(draftGoals).length > 0) {
+            if (!window.confirm('저장하지 않은 변경사항이 있습니다. 저장하지 않고 이동하시겠습니까?')) return;
+            setDraftGoals({});
+        }
+        setEditYear(year);
+    };
+
+    const handleCancelReservedGoals = async (type: string) => {
+        if (!profile) return;
+        if (!window.confirm(`${editYear}년 예약 목표를 취소할까요? 취소하면 올해 목표가 그대로 이어집니다.`)) return;
+        setLoading(true);
+        try {
+            const { error } = await supabase.from('personal_goals').delete()
+                .eq('user_id', profile.id).eq('activity_type', type).eq('goal_year', editYear);
+            if (error) throw error;
+            setDraftGoals(prev => {
+                const next = { ...prev };
+                Object.keys(next).filter(k => k.startsWith(`${type}-`)).forEach(k => delete next[k]);
+                return next;
+            });
+            notifications.show({ message: '예약 목표를 취소했어요', color: 'green' });
+            loadGoals();
+        } catch (error) {
+            console.error(error);
+            notifications.show({ message: '예약 취소 실패', color: 'red' });
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const handleSaveGoals = async (type: string) => {
         if (!profile) return;
 
@@ -165,7 +212,8 @@ function ProfileContent() {
                 const [, period] = key.split('-');
                 const draft = draftGoals[key];
 
-                const existingGoal = goals.find(g => g.activity_type === type && g.period_type === period);
+                // 편집 중인 연도의 목표만 수정. 없으면 그 연도 목표를 새로 만듦 (이전 연도 목표는 보존)
+                const existingGoal = goals.find(g => g.activity_type === type && g.period_type === period && g.goal_year === editYear);
 
                 const goalData = {
                     user_id: profile.id,
@@ -173,7 +221,8 @@ function ProfileContent() {
                     period_type: period,
                     target_value: draft.target_value,
                     metric_type: type === 'swimming' ? 'distance' : 'distance',
-                    is_active: draft.is_active
+                    is_active: draft.is_active,
+                    goal_year: editYear
                 };
 
                 if (existingGoal) {
@@ -183,7 +232,9 @@ function ProfileContent() {
                 }
             });
 
-            await Promise.all(updates);
+            const results = await Promise.all(updates);
+            const failed = results.find(r => r.error);
+            if (failed?.error) throw failed.error;
 
             notifications.show({ message: '목표가 저장되었습니다', color: 'green' });
 
@@ -902,8 +953,25 @@ function ProfileContent() {
                     {['running', 'swimming', 'cycling', 'hiking'].map((type) => (
                         <Tabs.Panel key={type} value={type}>
                             <Stack>
+                                <SegmentedControl
+                                    fullWidth
+                                    value={String(editYear)}
+                                    onChange={handleEditYearChange}
+                                    data={[
+                                        { label: `${thisGoalYear}년 (올해)`, value: String(thisGoalYear) },
+                                        { label: `${thisGoalYear + 1}년 (예약)`, value: String(thisGoalYear + 1) },
+                                    ]}
+                                />
+                                {editYear > thisGoalYear && (
+                                    <Alert variant="light" color="violet" p="xs">
+                                        <Text size="sm">
+                                            {editYear}년 1월 1일부터 적용돼요. 따로 정하지 않은 목표는 올해 목표가 그대로 이어져요.
+                                        </Text>
+                                    </Alert>
+                                )}
                                 {['weekly', 'monthly', 'yearly'].map((period) => {
-                                    const currentGoal = goals.find(g => g.activity_type === type && g.period_type === period);
+                                    const currentGoal = goalForYear(type, period, editYear);
+                                    const isCarriedOver = !!currentGoal && currentGoal.goal_year !== editYear;
                                     const draftKey = `${type}-${period}`;
                                     const draft = draftGoals[draftKey];
 
@@ -948,6 +1016,11 @@ function ProfileContent() {
                                                 suffix={` ${unit}`}
                                                 min={0}
                                             />
+                                            {isCarriedOver && !draft && (
+                                                <Text size="xs" c="dimmed" mt={4}>
+                                                    {currentGoal.goal_year}년 목표가 이어지는 중이에요. 저장하면 {editYear}년 목표로 따로 저장돼요.
+                                                </Text>
+                                            )}
                                         </Paper>
                                     );
                                 })}
@@ -960,6 +1033,11 @@ function ProfileContent() {
                                 >
                                     저장하기 ({Object.keys(draftGoals).filter(k => k.startsWith(`${type}-`)).length}개 변경사항)
                                 </Button>
+                                {editYear > thisGoalYear && goals.some(g => g.activity_type === type && g.goal_year === editYear) && (
+                                    <Button fullWidth variant="subtle" color="red" onClick={() => handleCancelReservedGoals(type)}>
+                                        {editYear}년 예약 목표 취소
+                                    </Button>
+                                )}
                             </Stack>
                         </Tabs.Panel>
                     ))}

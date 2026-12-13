@@ -42,6 +42,7 @@ npm run lint
 - 운동 종목은 `running | swimming | cycling | hiking` 4종 (트레드밀은 러닝으로 통합됨, 사이클은 파워 지표 있음). 특화 지표: 케이던스(러닝), SWOLF(수영).
 - 가입은 승인제: 신규 가입자 `approval_status = 'pending'` → 관리자 승인. 첫 가입자는 자동 super_admin. 역할: `super_admin | admin | user`.
 - 공유 범위: `public | private | group`. 운동 인증 사진 최대 3장.
+- 개인 목표(`personal_goals`)는 `goal_year`(연도)를 가짐. 종목·기간별로 "올해(한국 시간) 이하 중 가장 최근 연도" 목표가 적용되며, 내년 목표는 예약 저장됨. 목표를 읽을 때는 `lib/goals.ts`의 `selectEffectiveGoals` 사용.
 - 사용자 대상 업데이트 공지는 `announcements` 테이블에 등록(팝업 + 전체 알림). 공지 문구는 사용자 확인 후 등록.
 
 ## 데이터베이스 변경

@@ -145,6 +145,7 @@ export interface PersonalGoal {
     target_value: number;
     metric_type: 'distance' | 'time';
     is_active: boolean;
+    goal_year: number; // 적용 연도. 종목·기간별로 올해 이하 중 가장 최근 연도 목표가 적용됨 (lib/goals.ts)
     created_at: string;
 }
 

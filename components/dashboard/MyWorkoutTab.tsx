@@ -8,6 +8,7 @@ import { IconTrophy, IconRun, IconSwimming, IconBike, IconWalk, IconMountain, Ic
 import Autoplay from 'embla-carousel-autoplay';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { currentGoalYear, selectEffectiveGoals } from '@/lib/goals';
 import type { Workout, PersonalGoal, Competition, CompetitionRegistrationPeriod } from '@/types';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
@@ -375,15 +376,18 @@ export function MyWorkoutTab() {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) throw new Error('로그인이 필요합니다');
 
+            // AI 추천은 올해 목표로 저장 (내년 예약 목표는 건드리지 않음)
+            const year = currentGoalYear();
             for (const rec of goalRecommendations) {
-                // Check if goal already exists
+                // Check if this year's goal already exists
                 const { data: existing } = await supabase
                     .from('personal_goals')
                     .select('id')
                     .eq('user_id', user.id)
                     .eq('activity_type', rec.activity_type)
                     .eq('period_type', rec.period_type)
-                    .single();
+                    .eq('goal_year', year)
+                    .maybeSingle();
 
                 let error;
                 if (existing) {
@@ -407,7 +411,8 @@ export function MyWorkoutTab() {
                             period_type: rec.period_type,
                             target_value: rec.recommended_target,
                             metric_type: 'distance',
-                            is_active: true
+                            is_active: true,
+                            goal_year: year
                         });
                     error = result.error;
                 }
@@ -452,15 +457,14 @@ export function MyWorkoutTab() {
                 .eq('user_id', user.id)
                 .order('workout_date', { ascending: true }); // Get all for client-side aggregation
 
-            // Fetch Goals
+            // Fetch Goals (올해 적용되는 목표만: 내년 예약 목표 제외)
             const { data: goalData } = await supabase
                 .from('personal_goals')
                 .select('*')
-                .eq('user_id', user.id)
-                .eq('is_active', true);
+                .eq('user_id', user.id);
 
             setWorkouts(workoutData || []);
-            setGoals(goalData || []);
+            setGoals(selectEffectiveGoals(goalData || []));
 
             // Smart Default Activity: Set to latest workout type
             if (workoutData && workoutData.length > 0) {

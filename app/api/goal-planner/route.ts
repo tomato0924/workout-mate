@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
         const [recap, { data: profile }, { data: goals }] = await Promise.all([
             getPersonalRecap(user.id, year),
             supabase.from('user_profiles').select('overall_goal').eq('id', user.id).single(),
-            supabase.from('personal_goals').select('activity_type, period_type, target_value, is_active').eq('user_id', user.id),
+            supabase.from('personal_goals').select('activity_type, period_type, target_value, is_active, goal_year').eq('user_id', user.id),
         ]);
 
         const request = buildPlannerRequest({
