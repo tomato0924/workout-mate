@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
     Container,
@@ -30,6 +31,7 @@ import { DatePickerInput } from '@mantine/dates';
 import { IconTrophy, IconRun, IconClock, IconCalendar, IconSettings, IconUserExclamation, IconBike, IconSwimming, IconArrowUpRight, IconTarget, IconUser } from '@tabler/icons-react';
 import { TextInput, Textarea, Tabs } from '@mantine/core';
 import { createClient } from '@/lib/supabase/client';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell, LabelList, ReferenceLine } from 'recharts';
 import dayjs from 'dayjs';
 import isBetween from 'dayjs/plugin/isBetween';
@@ -40,7 +42,9 @@ import type { Workout, UserProfile, Group as GroupType, GroupGoal, WorkoutType }
 
 dayjs.extend(isBetween);
 
-type DateRangeType = '1week' | '1month' | '3months' | 'custom';
+type DateRangeType = '1week' | '1month' | '3months' | 'thisYear' | 'lastYear' | 'custom';
+
+const DETAIL_PAGE_SIZE = 30;
 
 type AggregatedStats = {
     userId: string;
@@ -85,6 +89,8 @@ export default function GroupDetailPage() {
     // Detail Modal State
     const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
     const [detailModalOpen, setDetailModalOpen] = useState(false);
+    const [detailLimit, setDetailLimit] = useState(DETAIL_PAGE_SIZE);
+    const loadSeq = useRef(0); // 늦게 도착한 이전 기간의 조회 결과 무시
 
     // Admin Modal State
     const [adminModalOpen, setAdminModalOpen] = useState(false);
@@ -221,6 +227,11 @@ export default function GroupDetailPage() {
             start = today.subtract(1, 'month');
         } else if (rangeType === '3months') {
             start = today.subtract(3, 'months');
+        } else if (rangeType === 'thisYear') {
+            start = today.startOf('year');
+        } else if (rangeType === 'lastYear') {
+            start = today.subtract(1, 'year').startOf('year');
+            end = today.subtract(1, 'year').endOf('year');
         } else if (rangeType === 'custom' && customDateRange[0] && customDateRange[1]) {
             start = dayjs(customDateRange[0]);
             end = dayjs(customDateRange[1]);
@@ -298,6 +309,7 @@ export default function GroupDetailPage() {
 
         if (memberIds.length === 0) return;
 
+        const seq = ++loadSeq.current;
         setLoading(true);
         try {
             // Fetch workouts for all members in range
@@ -306,21 +318,23 @@ export default function GroupDetailPage() {
             // unless it's the current user, but for simplicity here we assume
             // group members share data.
             // Let's filter out strictly 'private' ones to be safe.
-            const { data, error } = await supabase
+            const data = await fetchAllRows<Workout>((from, to) => supabase
                 .from('workouts')
                 .select('*, user:user_profiles(*), images:workout_images(*), reactions:workout_reactions(count), comments:workout_comments(count)')
                 .in('user_id', memberIds)
                 .gte('workout_date', startDateStr)
                 .lte('workout_date', endDateStr)
                 .neq('sharing_type', 'private') // Basic privacy
-                .order('workout_date', { ascending: false });
+                .order('workout_date', { ascending: false })
+                .order('id')
+                .range(from, to));
 
-            if (error) throw error;
-            setWorkouts(data || []);
+            if (seq !== loadSeq.current) return;
+            setWorkouts(data);
         } catch (error) {
             console.error('Error loading workouts:', error);
         } finally {
-            setLoading(false);
+            if (seq === loadSeq.current) setLoading(false);
         }
     };
 
@@ -395,6 +409,7 @@ export default function GroupDetailPage() {
 
     const handleUserClick = (user: UserProfile) => {
         setSelectedUser(user);
+        setDetailLimit(DETAIL_PAGE_SIZE);
         setDetailModalOpen(true);
     };
 
@@ -446,9 +461,22 @@ export default function GroupDetailPage() {
                                 { value: '1week', label: '최근 1주일' },
                                 { value: '1month', label: '최근 1개월' },
                                 { value: '3months', label: '최근 3개월' },
+                                { value: 'thisYear', label: `올해 (${dayjs().year()}년)` },
+                                { value: 'lastYear', label: `지난해 (${dayjs().year() - 1}년)` },
                                 { value: 'custom', label: '직접 선택' },
                             ]}
                         />
+                        {rangeType === 'lastYear' && (
+                            <Button
+                                component={Link}
+                                href={`/dashboard/groups/${group.id}/awards?year=${dayjs().year() - 1}`}
+                                variant="light"
+                                leftSection={<IconTrophy size={16} />}
+                                style={{ alignSelf: 'flex-end' }}
+                            >
+                                {dayjs().year() - 1}년 시상식 보기
+                            </Button>
+                        )}
                         {rangeType === 'custom' && (
                             <DatePickerInput
                                 type="range"
@@ -620,9 +648,16 @@ export default function GroupDetailPage() {
             >
                 <Stack>
                     {selectedUserWorkouts.length > 0 ? (
-                        selectedUserWorkouts.map(workout => (
-                            <WorkoutCard key={workout.id} workout={workout} />
-                        ))
+                        <>
+                            {selectedUserWorkouts.slice(0, detailLimit).map(workout => (
+                                <WorkoutCard key={workout.id} workout={workout} />
+                            ))}
+                            {selectedUserWorkouts.length > detailLimit && (
+                                <Button variant="light" onClick={() => setDetailLimit(n => n + DETAIL_PAGE_SIZE)}>
+                                    더 보기 ({selectedUserWorkouts.length - detailLimit}개 남음)
+                                </Button>
+                            )}
+                        </>
                     ) : (
                         <Text c="dimmed" ta="center" py="xl">해당 기간의 운동 기록이 없습니다.</Text>
                     )}

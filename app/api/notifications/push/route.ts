@@ -110,7 +110,17 @@ export async function POST(request: Request) {
         } else if (record.type === 'comment') {
             title = '새로운 댓글 💬';
             pushBody = `${actorName}님이 댓글을 남겼습니다: "${record.content}"${workoutSummary}`;
+        } else if (record.type === 'new_competition' && record.content) {
+            title = '새 대회 등록 🏅';
+            pushBody = record.content;
         }
+
+        // 운동과 무관한 알림(대회·공지)은 workout_id가 없음
+        const url = record.workout_id
+            ? `/dashboard/workouts/${record.workout_id}?from=feed`
+            : record.competition_id
+                ? `/dashboard/competitions?id=${record.competition_id}`
+                : '/dashboard';
 
         // 4. 푸시 발송
         // 클릭 시 해당 상세 페이지로 이동할 수 있도록 data 항목 포함
@@ -119,8 +129,8 @@ export async function POST(request: Request) {
             title,
             pushBody,
             {
-                url: `/dashboard/workouts/${record.workout_id}?from=feed`, // 클릭 시 이동 경로
-                workout_id: String(record.workout_id),
+                url, // 클릭 시 이동 경로
+                workout_id: record.workout_id ? String(record.workout_id) : '',
                 type: record.type
             }
         );

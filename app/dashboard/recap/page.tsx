@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, Center, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconTargetArrow, IconUsers } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { createClient } from '@/lib/supabase/client';
 import { RecapAvatar, ShareImageButton } from '@/components/recap/share';
+import { YearStepper } from '@/components/common/YearStepper';
 import {
     TYPE_EMOJI,
     TYPE_LABELS,
@@ -17,6 +19,8 @@ import {
     formatPace,
     formatTypeDistance,
     getRecapYear,
+    parseYearParam,
+    MIN_RECAP_YEAR,
     withHonorific,
     type PersonalRecap,
 } from '@/lib/recap/compute';
@@ -338,7 +342,35 @@ function buildSlides(r: PersonalRecap, ai: AiComment | null, aiLoading: boolean)
 }
 
 export default function YearRecapPage() {
-    const year = getRecapYear();
+    return (
+        <Suspense fallback={<Center h={400}><Loader /></Center>}>
+            <YearRecapContent />
+        </Suspense>
+    );
+}
+
+/** ?year= 로 지난 연도 결산도 볼 수 있다 (없으면 기본 결산 연도) */
+function YearRecapContent() {
+    const router = useRouter();
+    const maxYear = getRecapYear();
+    const year = Math.min(parseYearParam(useSearchParams().get('year')) ?? maxYear, maxYear);
+
+    return (
+        <>
+            <Center>
+                <YearStepper
+                    value={year}
+                    min={MIN_RECAP_YEAR}
+                    max={maxYear}
+                    onChange={y => router.replace(`/dashboard/recap?year=${y}`, { scroll: false })}
+                />
+            </Center>
+            <YearRecap key={year} year={year} />
+        </>
+    );
+}
+
+function YearRecap({ year }: { year: number }) {
     const [recap, setRecap] = useState<PersonalRecap | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [ai, setAi] = useState<AiComment | null>(null);
@@ -473,7 +505,8 @@ export default function YearRecapPage() {
                 fullWidth
                 variant="light"
             />
-            <Button
+            {/* 목표 플래너는 가장 최근 결산 연도의 다음 해 목표만 다룸 */}
+            {year === getRecapYear() && <Button
                 component={Link}
                 href="/dashboard/goal-planner"
                 fullWidth
@@ -482,7 +515,7 @@ export default function YearRecapPage() {
                 leftSection={<IconTargetArrow size={16} />}
             >
                 AI 코치와 {year + 1}년 목표 세우기
-            </Button>
+            </Button>}
             <Button component={Link} href="/dashboard/groups" variant="default" fullWidth leftSection={<IconUsers size={16} />}>
                 내 크루 시상식 보러 가기
             </Button>

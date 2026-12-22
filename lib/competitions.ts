@@ -1,4 +1,5 @@
 'use client';
+import dayjs from 'dayjs';
 import { createClient } from '@/lib/supabase/client';
 import type { Competition, CompetitionType, CompetitionRegistrationPeriod, CompetitionComment } from '@/types';
 
@@ -131,6 +132,30 @@ export async function fetchCompetitionsForYear(
 
     if (error) {
         console.error('Error fetching competitions for year:', error);
+        return [];
+    }
+
+    return data || [];
+}
+
+// 다가오는 대회: 아직 끝나지 않은 모든 대회 (연도 무관, 가까운 순)
+export async function fetchUpcomingCompetitions(types?: CompetitionType[]): Promise<Competition[]> {
+    const supabase = createClient();
+
+    let query = supabase
+        .from('competitions')
+        .select(COMPETITION_SELECT)
+        .gte('end_date', dayjs().format('YYYY-MM-DD'))
+        .order('start_date', { ascending: true });
+
+    if (types && types.length > 0 && types.length < ALL_COMPETITION_TYPES.length) {
+        query = query.in('competition_type', types);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+        console.error('Error fetching upcoming competitions:', error);
         return [];
     }
 

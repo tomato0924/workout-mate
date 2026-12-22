@@ -83,11 +83,14 @@ export function getRecapYear(now = dayjs()): number {
     return now.month() === 0 ? now.year() - 1 : now.year();
 }
 
+/** 결산을 조회할 수 있는 가장 이른 연도 */
+export const MIN_RECAP_YEAR = 2020;
+
 /** ?year= 쿼리 값 검증. 비어 있으면 기본 결산 연도, 잘못된 값이면 null */
 export function parseYearParam(raw: string | null): number | null {
     if (!raw) return getRecapYear();
     const year = Number(raw);
-    if (!Number.isInteger(year) || year < 2020 || year > dayjs().year()) return null;
+    if (!Number.isInteger(year) || year < MIN_RECAP_YEAR || year > dayjs().year()) return null;
     return year;
 }
 

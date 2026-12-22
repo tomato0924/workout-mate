@@ -67,6 +67,7 @@ Supabase 키는 신규 형식(`sb_publishable_…`, `sb_secret_…`)을 사용�
 - `useSearchParams` 사용하는 클라이언트 컴포넌트는 반드시 `<Suspense>`로 감쌀 것 (빌드 실패 원인).
 - FCM: `public/firebase-messaging-sw.js`의 CDN `importScripts` 버전은 `package.json`의 `firebase` 버전과 **반드시 일치**시킬 것 (불일치 시 `token-subscribe-failed`). VAPID 키는 `lib/firebase/fcm.ts`에 하드코딩.
 - `createAdminClient()`(service role)는 API 라우트에서만 사용. 클라이언트 컴포넌트에 import 금지.
+- Supabase 조회는 한 번에 최대 1000행. 전체·연간 운동 기록처럼 늘어나는 데이터는 `lib/supabase/fetch-all.ts`의 `fetchAllRows`로 조회(정렬에 `id` 포함).
 - AI 독려 메시지는 클라이언트 localStorage에 12시간 캐시.
 - 이미지는 `**.supabase.co` 원격 패턴만 허용(`next.config.mjs`).
 - `MyWorkoutTab.tsx`(~1800줄), `competitions/page.tsx`, `profile/page.tsx`는 매우 큼 — 필요한 부분만 읽고 수정.

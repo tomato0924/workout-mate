@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     Table, Button, Group, Text, Badge, ActionIcon, Modal, TextInput,
     Select, Textarea, Stack, Paper, Title, LoadingOverlay, Tooltip,
-    FileInput, Alert, Code,
+    FileInput, Alert, Code, SegmentedControl,
 } from '@mantine/core';
 import {
     IconPlus, IconTrash, IconEdit, IconUpload, IconDownload,
@@ -17,17 +17,22 @@ import {
     COMPETITION_TYPE_LABELS,
     COMPETITION_TYPE_COLORS,
     ALL_COMPETITION_TYPES,
-    fetchCompetitions,
+    fetchCompetitionsForYear,
+    fetchUpcomingCompetitions,
     createCompetition,
     forceCreateCompetition,
     updateCompetition,
     deleteCompetition,
 } from '@/lib/competitions';
+import { YearStepper } from '@/components/common/YearStepper';
 import dayjs from 'dayjs';
 
 export function AdminCompetitions() {
     const [competitions, setCompetitions] = useState<Competition[]>([]);
     const [loading, setLoading] = useState(true);
+    const [listScope, setListScope] = useState<'upcoming' | 'year'>('upcoming');
+    const [listYear, setListYear] = useState(new Date().getFullYear());
+    const loadSeq = useRef(0); // 늦게 도착한 이전 조회 결과 무시
     const [editModal, setEditModal] = useState(false);
     const [editingComp, setEditingComp] = useState<Competition | null>(null);
     const [bulkFile, setBulkFile] = useState<File | null>(null);
@@ -48,27 +53,19 @@ export function AdminCompetitions() {
     const [formSubmitting, setFormSubmitting] = useState(false);
 
     const loadAll = async () => {
+        const seq = ++loadSeq.current;
         setLoading(true);
-        // Load all competitions (wide date range)
-        const now = new Date();
-        const data = await fetchCompetitions(now.getFullYear(), now.getMonth() + 1, ALL_COMPETITION_TYPES);
-        // Also fetch future months
-        const future1 = await fetchCompetitions(now.getFullYear(), now.getMonth() + 2, ALL_COMPETITION_TYPES);
-        const future2 = await fetchCompetitions(now.getFullYear(), now.getMonth() + 3, ALL_COMPETITION_TYPES);
-        const past1 = await fetchCompetitions(now.getFullYear(), now.getMonth(), ALL_COMPETITION_TYPES);
-
-        const allCompetitions = [...past1, ...data, ...future1, ...future2];
-        // Deduplicate by id
-        const unique = Array.from(new Map(allCompetitions.map(c => [c.id, c])).values());
-        unique.sort((a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime());
-
-        setCompetitions(unique);
+        const data = listScope === 'upcoming'
+            ? await fetchUpcomingCompetitions()
+            : await fetchCompetitionsForYear(listYear);
+        if (seq !== loadSeq.current) return;
+        setCompetitions(data);
         setLoading(false);
     };
 
     useEffect(() => {
         loadAll();
-    }, []);
+    }, [listScope, listYear]);
 
     const openCreate = () => {
         setEditingComp(null);
@@ -226,9 +223,10 @@ export function AdminCompetitions() {
     // Download sample template
     const downloadTemplate = () => {
         const headers = 'competition_type,name,abbreviation,start_date,end_date,start_time,location,homepage_url,memo\n';
-        const sample1 = 'marathon,서울국제마라톤,서울마,2026-03-15,2026-03-15,08:00,서울 광화문,https://seoul-marathon.com,풀/하프 코스\n';
-        const sample2 = 'triathlon,통영 트라이애슬론,통영트라이,2026-06-20,2026-06-21,07:00,경남 통영,,올림픽 디스턴스\n';
-        const sample3 = 'trail_run,지리산 트레일런,,2026-09-05,2026-09-05,06:00,전남 구례,,50km/30km\n';
+        const y = dayjs().year() + 1; // 예시 날짜는 내년 기준
+        const sample1 = `marathon,서울국제마라톤,서울마,${y}-03-15,${y}-03-15,08:00,서울 광화문,https://seoul-marathon.com,풀/하프 코스\n`;
+        const sample2 = `triathlon,통영 트라이애슬론,통영트라이,${y}-06-20,${y}-06-21,07:00,경남 통영,,올림픽 디스턴스\n`;
+        const sample3 = `trail_run,지리산 트레일런,,${y}-09-05,${y}-09-05,06:00,전남 구례,,50km/30km\n`;
 
         const csvContent = headers + sample1 + sample2 + sample3;
         const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -251,6 +249,19 @@ export function AdminCompetitions() {
                     <Button leftSection={<IconPlus size={16} />} onClick={openCreate} variant="gradient" gradient={{ from: 'blue', to: 'cyan' }} size="sm">
                         대회 등록
                     </Button>
+                </Group>
+
+                <Group gap="sm" mb="md">
+                    <SegmentedControl
+                        size="sm"
+                        value={listScope}
+                        onChange={(v) => setListScope(v as 'upcoming' | 'year')}
+                        data={[
+                            { value: 'upcoming', label: '다가오는 대회' },
+                            { value: 'year', label: '연도별' },
+                        ]}
+                    />
+                    {listScope === 'year' && <YearStepper value={listYear} onChange={setListYear} />}
                 </Group>
 
                 <Table striped highlightOnHover withTableBorder withColumnBorders>
@@ -307,7 +318,7 @@ export function AdminCompetitions() {
                         {competitions.length === 0 && (
                             <Table.Tr>
                                 <Table.Td colSpan={6}>
-                                    <Text ta="center" c="dimmed" py="lg">등록된 대회가 없습니다.</Text>
+                                    <Text ta="center" c="dimmed" py="lg">{listScope === 'upcoming' ? '예정된 대회가 없습니다.' : `${listYear}년에 등록된 대회가 없습니다.`}</Text>
                                 </Table.Td>
                             </Table.Tr>
                         )}
