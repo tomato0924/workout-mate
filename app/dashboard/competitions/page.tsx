@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { Fragment, Suspense, useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
     Container, Title, Group, ActionIcon, Button, Text, Paper, Badge,
     Modal, TextInput, Select, Textarea, Avatar, Tooltip,
@@ -24,6 +25,7 @@ import {
     saveFilters,
     fetchCompetitions,
     fetchCompetitionsForYear,
+    fetchUpcomingCompetitions,
     fetchCompetition,
     createCompetition,
     forceCreateCompetition,
@@ -44,6 +46,7 @@ import {
 import dayjs from 'dayjs';
 import styles from './CompetitionCalendar.module.css';
 import CompetitionDetailPanel from './CompetitionDetailPanel';
+import { YearStepper } from '@/components/common/YearStepper';
 
 // Calendar helpers
 function getDaysInMonth(year: number, month: number) {
@@ -125,13 +128,27 @@ interface RegPeriodCalendarItem {
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 export default function CompetitionsPage() {
+    return (
+        <Suspense fallback={null}>
+            <CompetitionsContent />
+        </Suspense>
+    );
+}
+
+function CompetitionsContent() {
+    const router = useRouter();
+    const searchParams = useSearchParams();
     const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
     const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
     const [competitions, setCompetitions] = useState<Competition[]>([]);
     const [regPeriods, setRegPeriods] = useState<RegPeriodCalendarItem[]>([]);
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState<string | null>('calendar');
+    // 목록 보기 범위: 다가오는 대회(연도 무관) 또는 연도별
+    const [listScope, setListScope] = useState<'upcoming' | 'year'>('upcoming');
     const [listYear, setListYear] = useState(new Date().getFullYear());
+    const loadSeq = useRef(0); // 늦게 도착한 이전 조회 결과가 화면을 덮어쓰지 않도록
+    const detailRef = useRef<HTMLDivElement>(null);
     const [showMyOnly, setShowMyOnly] = useState(false);
     const [selectedCompetition, setSelectedCompetition] = useState<Competition | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
@@ -196,15 +213,20 @@ export default function CompetitionsPage() {
 
     // Load competitions + registration periods
     const loadCompetitions = useCallback(async () => {
+        const seq = ++loadSeq.current;
         setLoading(true);
         if (viewMode === 'list') {
-            const data = await fetchCompetitionsForYear(listYear, activeFilters);
+            const data = listScope === 'upcoming'
+                ? await fetchUpcomingCompetitions(activeFilters)
+                : await fetchCompetitionsForYear(listYear, activeFilters);
+            if (seq !== loadSeq.current) return;
             setCompetitions(data);
             setRegPeriods([]);
             setLoading(false);
             return;
         }
         const data = await fetchCompetitions(currentYear, currentMonth, activeFilters);
+        if (seq !== loadSeq.current) return;
         setCompetitions(data);
 
         // Load registration periods for the calendar range
@@ -216,6 +238,7 @@ export default function CompetitionsPage() {
         const endStr = formatDateStr(endDate);
 
         const periods = await fetchRegistrationPeriodsByDateRange(startStr, endStr, activeFilters);
+        if (seq !== loadSeq.current) return;
         const mapped: RegPeriodCalendarItem[] = periods.map(p => ({
             id: p.id,
             competition_id: p.competition_id,
@@ -228,7 +251,7 @@ export default function CompetitionsPage() {
         setRegPeriods(mapped);
 
         setLoading(false);
-    }, [currentYear, currentMonth, listYear, activeFilters, viewMode]);
+    }, [currentYear, currentMonth, listScope, listYear, activeFilters, viewMode]);
 
     useEffect(() => {
         loadCompetitions();
@@ -293,6 +316,49 @@ export default function CompetitionsPage() {
         setComments(data);
         setCommentsLoading(false);
     };
+
+    // 등록·수정한 대회가 보이도록 달력/목록을 옮기고 상세를 연다
+    const revealCompetition = async (id: string | undefined, startDate: string, endDate: string) => {
+        const start = dayjs(startDate);
+        const isUpcoming = endDate >= dayjs().format('YYYY-MM-DD');
+        setCurrentYear(start.year());
+        setCurrentMonth(start.month() + 1);
+        const alreadyListed = listScope === 'upcoming' ? isUpcoming : listYear === start.year();
+        if (!alreadyListed) {
+            setListScope(isUpcoming ? 'upcoming' : 'year');
+            setListYear(start.year());
+        }
+        await loadCompetitions();
+
+        if (!id) return;
+        const detail = await fetchCompetition(id);
+        if (detail) {
+            setSelectedCompetition(detail);
+            loadComments(detail.id);
+        }
+    };
+
+    // 알림에서 ?id=대회 로 들어오면 해당 연월의 달력과 상세를 연다
+    useEffect(() => {
+        const id = searchParams.get('id');
+        if (!id) return;
+        // 같은 알림을 다시 눌러도 동작하도록 주소에서 id를 지운다
+        router.replace('/dashboard/competitions', { scroll: false });
+        (async () => {
+            const detail = await fetchCompetition(id);
+            if (!detail) {
+                notifications.show({ message: '대회를 찾을 수 없습니다. 삭제된 대회일 수 있어요.', color: 'orange' });
+                return;
+            }
+            const start = dayjs(detail.start_date);
+            setViewMode('calendar');
+            setCurrentYear(start.year());
+            setCurrentMonth(start.month() + 1);
+            setSelectedCompetition(detail);
+            loadComments(detail.id);
+            setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+        })();
+    }, [searchParams]);
 
     // Create comment
     const handleCreateComment = async () => {
@@ -444,18 +510,7 @@ export default function CompetitionsPage() {
             setShowCreateModal(false);
             setDuplicateWarning(null);
 
-            // Navigate to competition's month and show detail
-            const compDate = new Date(formStartDate);
-            setCurrentYear(compDate.getFullYear());
-            setCurrentMonth(compDate.getMonth() + 1);
-            await loadCompetitions();
-
-            // Fetch and show updated competition detail
-            const detail = await fetchCompetition(updatedCompId);
-            if (detail) {
-                setSelectedCompetition(detail);
-                loadComments(detail.id);
-            }
+            await revealCompetition(updatedCompId, formStartDate, formEndDate || formStartDate);
         } else {
             // Create new
             const result = await createCompetition(payload);
@@ -488,20 +543,7 @@ export default function CompetitionsPage() {
             setShowCreateModal(false);
             setDuplicateWarning(null);
 
-            // Navigate to competition's month and show detail
-            const compDate = new Date(formStartDate);
-            setCurrentYear(compDate.getFullYear());
-            setCurrentMonth(compDate.getMonth() + 1);
-            await loadCompetitions();
-
-            // Fetch and show new competition detail
-            if (newCompId) {
-                const detail = await fetchCompetition(newCompId);
-                if (detail) {
-                    setSelectedCompetition(detail);
-                    loadComments(detail.id);
-                }
-            }
+            await revealCompetition(newCompId, formStartDate, formEndDate || formStartDate);
         }
     };
 
@@ -542,20 +584,7 @@ export default function CompetitionsPage() {
         setShowCreateModal(false);
         setDuplicateWarning(null);
 
-        // Navigate to competition's month and show detail
-        const compDate = new Date(formStartDate);
-        setCurrentYear(compDate.getFullYear());
-        setCurrentMonth(compDate.getMonth() + 1);
-        await loadCompetitions();
-
-        // Fetch and show new competition detail
-        if (newCompId) {
-            const detail = await fetchCompetition(newCompId);
-            if (detail) {
-                setSelectedCompetition(detail);
-                loadComments(detail.id);
-            }
-        }
+        await revealCompetition(newCompId, formStartDate, formEndDate || formStartDate);
     };
 
     // Delete existing registration period
@@ -664,21 +693,26 @@ export default function CompetitionsPage() {
 
             {viewMode === 'list' && (
                 <Group justify="space-between" align="center" mb="md">
+                    <Group gap="sm">
+                        <SegmentedControl
+                            size="sm"
+                            value={listScope}
+                            onChange={(v) => { setListScope(v as 'upcoming' | 'year'); setSelectedCompetition(null); }}
+                            data={[
+                                { value: 'upcoming', label: '다가오는 대회' },
+                                { value: 'year', label: '연도별' },
+                            ]}
+                        />
+                        {listScope === 'year' && (
+                            <YearStepper value={listYear} onChange={(y) => { setListYear(y); setSelectedCompetition(null); }} />
+                        )}
+                    </Group>
                     <Checkbox
                         label="나의 대회"
                         checked={showMyOnly}
                         onChange={(e) => setShowMyOnly(e.currentTarget.checked)}
                         size="sm"
                     />
-                    <Group gap="xs">
-                        <ActionIcon variant="default" onClick={() => setListYear(y => y - 1)}>
-                            <IconChevronLeft size={16} />
-                        </ActionIcon>
-                        <Text fw={600}>{listYear}년</Text>
-                        <ActionIcon variant="default" onClick={() => setListYear(y => y + 1)}>
-                            <IconChevronRight size={16} />
-                        </ActionIcon>
-                    </Group>
                 </Group>
             )}
 
@@ -830,15 +864,27 @@ export default function CompetitionsPage() {
                 <Stack gap="sm" mt="lg">
                     {filteredCompetitions.length === 0 ? (
                         <Paper shadow="sm" radius="md" p="xl" ta="center">
-                            <Text c="dimmed">{showMyOnly ? '참가 중인 대회가 없습니다.' : '해당 조건의 대회가 없습니다.'}</Text>
+                            <Text c="dimmed">{loading
+                                ? '불러오는 중…'
+                                : showMyOnly
+                                    ? (listScope === 'upcoming' ? '참가 예정인 대회가 없습니다.' : '참가한 대회가 없습니다.')
+                                    : (listScope === 'upcoming' ? '예정된 대회가 없습니다.' : `${listYear}년에 등록된 대회가 없습니다.`)}</Text>
                         </Paper>
-                    ) : filteredCompetitions.map((comp) => {
+                    ) : filteredCompetitions.map((comp, i) => {
+                            const compYear = dayjs(comp.start_date).year();
+                            // 여러 해가 섞이는 '다가오는 대회'에서만 연도 구분선 표시
+                            const showYearDivider = listScope === 'upcoming' &&
+                                (i === 0 || dayjs(filteredCompetitions[i - 1].start_date).year() !== compYear);
                             const isExpanded = selectedCompetition?.id === comp.id;
                             const isCompParticipating = comp.participants?.some(
                                 p => p.user_id === currentUser?.id
                             );
                             return (
-                                <Paper key={comp.id} shadow="sm" radius="md" p="md" withBorder>
+                                <Fragment key={comp.id}>
+                                {showYearDivider && (
+                                    <Divider label={<Text size="sm" fw={600}>{compYear}년</Text>} labelPosition="left" />
+                                )}
+                                <Paper shadow="sm" radius="md" p="md" withBorder>
                                                 <div
                                                     style={{ cursor: 'pointer', display: 'flex', alignItems: 'stretch', gap: 12 }}
                                                     onClick={() => {
@@ -929,6 +975,7 @@ export default function CompetitionsPage() {
                                         </Box>
                                     )}
                                 </Paper>
+                                </Fragment>
                             );
                         })}
                 </Stack>
@@ -936,7 +983,7 @@ export default function CompetitionsPage() {
 
             {/* Competition Detail Section */}
             {viewMode === 'calendar' && selectedCompetition && (
-                <Box mt="md">
+                <Box mt="md" ref={detailRef} style={{ scrollMarginTop: 80 }}>
                     <Group gap="xs" mb="xs">
                         <IconInfoCircle size={20} color="var(--mantine-color-dimmed)" />
                         <Text fw={600} size="sm" c="dimmed">대회 상세정보</Text>

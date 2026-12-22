@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { REACTION_EMOJIS } from '@/lib/utils/constants';
 import { selectEffectiveGoals } from '@/lib/goals';
 import type { CompetitionType, WorkoutType } from '@/types';
@@ -103,10 +104,8 @@ export function createWorkoutMateServer(user: McpUser, appOrigin: string): McpSe
         async ({ period }) => run('get_my_summary', async () => {
             const p = period as Period;
             const { start, end } = periodRange(p);
-            const { data, error } = await admin.from('workouts').select(WORKOUT_COLUMNS)
-                .eq('user_id', user.id).gte('workout_date', start).lte('workout_date', end);
-            if (error) throw error;
-            const rows = (data ?? []) as WorkoutRow[];
+            const rows = await fetchAllRows<WorkoutRow>((from, to) => admin.from('workouts').select(WORKOUT_COLUMNS)
+                .eq('user_id', user.id).gte('workout_date', start).lte('workout_date', end).order('id').range(from, to));
             const sums = sumByType(rows);
 
             const goalPeriod = { week: 'weekly', month: 'monthly', year: 'yearly' }[p];
@@ -288,14 +287,22 @@ export function createWorkoutMateServer(user: McpUser, appOrigin: string): McpSe
         const { data: members } = await admin.from('group_members').select('user_id').eq('group_id', crewId);
         const memberIds = (members ?? []).map(m => m.user_id);
         if (memberIds.length === 0) return { memberIds, rows: [] as WorkoutRow[] };
-        let q = admin.from('workouts').select(WORKOUT_COLUMNS).in('user_id', memberIds).neq('sharing_type', 'private');
-        if (opts.start) q = q.gte('workout_date', opts.start);
-        if (opts.end) q = q.lte('workout_date', opts.end);
-        if (opts.type) q = q.eq('workout_type', opts.type);
-        q = q.order('workout_date', { ascending: false }).order('created_at', { ascending: false });
-        const { data, error } = await q.limit(opts.limit ?? 2000);
-        if (error) throw error;
-        const rows = ((data ?? []) as WorkoutRow[]).filter(w => canSeeWorkout(w, user.id, myCrewIds));
+        const query = () => {
+            let q = admin.from('workouts').select(WORKOUT_COLUMNS).in('user_id', memberIds).neq('sharing_type', 'private');
+            if (opts.start) q = q.gte('workout_date', opts.start);
+            if (opts.end) q = q.lte('workout_date', opts.end);
+            if (opts.type) q = q.eq('workout_type', opts.type);
+            return q.order('workout_date', { ascending: false }).order('created_at', { ascending: false }).order('id');
+        };
+        let all: WorkoutRow[];
+        if (opts.limit) {
+            const { data, error } = await query().limit(opts.limit);
+            if (error) throw error;
+            all = (data ?? []) as WorkoutRow[];
+        } else {
+            all = await fetchAllRows<WorkoutRow>((from, to) => query().range(from, to));
+        }
+        const rows = all.filter(w => canSeeWorkout(w, user.id, myCrewIds));
         return { memberIds, rows };
     }
 

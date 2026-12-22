@@ -96,7 +96,7 @@ export function NotificationBell() {
                 setAnnouncementLoading(false);
             }
         } else if (notification.type === 'new_competition' && notification.competition_id) {
-            router.push('/dashboard/competitions');
+            router.push(`/dashboard/competitions?id=${notification.competition_id}`);
         } else if (notification.workout_id) {
             router.push(`/dashboard/workouts/${notification.workout_id}`);
         }

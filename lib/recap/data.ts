@@ -1,6 +1,7 @@
 // 서버 전용: service role 클라이언트로 연말 결산 데이터를 모은다. 클라이언트 컴포넌트에서 import 금지.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import {
     computeCrewAwards,
     computePersonalRecap,
@@ -10,27 +11,14 @@ import {
     type RecapWorkout,
 } from './compute';
 
-const PAGE = 1000;
 const IN_CHUNK = 200;
-
-/** Supabase 기본 1000행 제한을 넘는 결과를 페이지 단위로 모두 가져온다 */
-async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> {
-    const rows: T[] = [];
-    for (let from = 0; ; from += PAGE) {
-        const { data, error } = await build(from, from + PAGE - 1);
-        if (error) throw error;
-        rows.push(...(data ?? []));
-        if (!data || data.length < PAGE) break;
-    }
-    return rows;
-}
 
 /** .in() 인자가 너무 길어지지 않도록 나눠서 조회 */
 async function fetchInChunks<T>(ids: string[], build: (chunk: string[], from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> {
     const rows: T[] = [];
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
         const chunk = ids.slice(i, i + IN_CHUNK);
-        rows.push(...(await fetchAll<T>((from, to) => build(chunk, from, to))));
+        rows.push(...(await fetchAllRows<T>((from, to) => build(chunk, from, to))));
     }
     return rows;
 }
@@ -57,7 +45,7 @@ export async function getPersonalRecap(userId: string, year: number): Promise<Pe
 
     const { data: me } = await admin.from('user_profiles').select('nickname').eq('id', userId).single();
 
-    const workouts = await fetchAll<RecapWorkout>((from, to) =>
+    const workouts = await fetchAllRows<RecapWorkout>((from, to) =>
         admin.from('workouts').select(WORKOUT_COLUMNS)
             .eq('user_id', userId).gte('workout_date', startDate).lte('workout_date', endDate)
             .order('id').range(from, to),
@@ -115,7 +103,7 @@ export async function getCrewAwards(userId: string, groupId: string, year: numbe
     const { startDate, endDate, startTs, endTs } = yearRange(year);
 
     const { data: group } = await admin.from('groups').select('id, name').eq('id', groupId).single();
-    const memberRows = await fetchAll<{ user_id: string }>((from, to) =>
+    const memberRows = await fetchAllRows<{ user_id: string }>((from, to) =>
         admin.from('group_members').select('user_id').eq('group_id', groupId).range(from, to));
     const memberIds = memberRows.map(m => m.user_id);
 

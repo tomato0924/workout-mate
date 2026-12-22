@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { Button, Center, Loader, Stack, Text } from '@mantine/core';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Button, Center, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconArrowLeft, IconSparkles } from '@tabler/icons-react';
 import { RecapAvatar, ShareImageButton } from '@/components/recap/share';
+import { YearStepper } from '@/components/common/YearStepper';
 import {
     TYPE_EMOJI,
     TYPE_LABELS,
@@ -13,13 +14,46 @@ import {
     formatKm,
     formatTypeDistance,
     getRecapYear,
+    parseYearParam,
+    MIN_RECAP_YEAR,
     type CrewAwards,
 } from '@/lib/recap/compute';
 import type { WorkoutType } from '@/types';
 
 export default function CrewAwardsPage() {
+    return (
+        <Suspense fallback={<Center h={400}><Loader /></Center>}>
+            <CrewAwardsContent />
+        </Suspense>
+    );
+}
+
+/** ?year= 로 지난 연도 시상식도 볼 수 있다 (없으면 기본 결산 연도) */
+function CrewAwardsContent() {
     const { id } = useParams<{ id: string }>();
-    const year = getRecapYear();
+    const router = useRouter();
+    const maxYear = getRecapYear();
+    const year = Math.min(parseYearParam(useSearchParams().get('year')) ?? maxYear, maxYear);
+
+    return (
+        <Stack gap={0} style={{ maxWidth: 560, margin: '0 auto' }}>
+            <Group justify="space-between">
+                <Button component={Link} href={`/dashboard/groups/${id}`} variant="subtle" leftSection={<IconArrowLeft size={16} />} px="xs">
+                    크루로 돌아가기
+                </Button>
+                <YearStepper
+                    value={year}
+                    min={MIN_RECAP_YEAR}
+                    max={maxYear}
+                    onChange={y => router.replace(`/dashboard/groups/${id}/awards?year=${y}`, { scroll: false })}
+                />
+            </Group>
+            <CrewAwardsView key={year} id={id} year={year} />
+        </Stack>
+    );
+}
+
+function CrewAwardsView({ id, year }: { id: string; year: number }) {
     const [data, setData] = useState<CrewAwards | null>(null);
     const [error, setError] = useState<string | null>(null);
     const posterRef = useRef<HTMLDivElement>(null);
@@ -50,11 +84,7 @@ export default function CrewAwardsPage() {
         .sort((a, b) => b[1].count - a[1].count);
 
     return (
-        <Stack gap="md" py="md" style={{ maxWidth: 560, margin: '0 auto' }}>
-            <Button component={Link} href={`/dashboard/groups/${id}`} variant="subtle" leftSection={<IconArrowLeft size={16} />} w="fit-content">
-                크루로 돌아가기
-            </Button>
-
+        <Stack gap="md" py="md">
             <div
                 ref={posterRef}
                 style={{
@@ -98,7 +128,7 @@ export default function CrewAwardsPage() {
                 <div style={{ marginTop: 24, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {data.awards.length === 0 && (
                         <div style={{ textAlign: 'center', padding: 24, opacity: 0.9 }}>
-                            올해는 공개된 운동 기록이 없어서 시상할 수 없어요.<br />{data.year + 1}년에는 함께 달려요! 💪
+                            {data.year}년에는 공개된 운동 기록이 없어서 시상할 수 없어요.<br />{data.year + 1}년에는 함께 달려요! 💪
                         </div>
                     )}
                     {data.awards.map(a => (
@@ -124,7 +154,7 @@ export default function CrewAwardsPage() {
                 </div>
 
                 <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.7, marginTop: 20 }}>
-                    Workout Mate · 비공개 기록은 집계에서 제외됩니다
+                    Workout Mate · 현재 멤버 기준, 비공개 기록은 집계에서 제외됩니다
                 </div>
             </div>
 
@@ -135,7 +165,7 @@ export default function CrewAwardsPage() {
                 fullWidth
                 variant="light"
             />
-            <Button component={Link} href="/dashboard/recap" variant="default" fullWidth leftSection={<IconSparkles size={16} />}>
+            <Button component={Link} href={`/dashboard/recap?year=${data.year}`} variant="default" fullWidth leftSection={<IconSparkles size={16} />}>
                 나의 {data.year} 운동 결산 보기
             </Button>
         </Stack>

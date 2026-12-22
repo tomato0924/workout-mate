@@ -9,6 +9,9 @@ import Autoplay from 'embla-carousel-autoplay';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { currentGoalYear, selectEffectiveGoals } from '@/lib/goals';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
+import { YearStepper } from '@/components/common/YearStepper';
+import { PastYearGoals } from './PastYearGoals';
 import type { Workout, PersonalGoal, Competition, CompetitionRegistrationPeriod } from '@/types';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
@@ -42,7 +45,10 @@ const PERIOD_LABELS: Record<string, string> = {
 export function MyWorkoutTab() {
     const router = useRouter();
     const [workouts, setWorkouts] = useState<Workout[]>([]);
-    const [goals, setGoals] = useState<PersonalGoal[]>([]);
+    const [goals, setGoals] = useState<PersonalGoal[]>([]); // 올해 적용되는 목표
+    const [allGoals, setAllGoals] = useState<PersonalGoal[]>([]); // 모든 연도 (지난 연도 달성률용)
+    const thisYear = currentGoalYear();
+    const [goalViewYear, setGoalViewYear] = useState(thisYear);
     const [loading, setLoading] = useState(true);
 
     // Competition schedule state
@@ -451,11 +457,20 @@ export function MyWorkoutTab() {
             if (!user) return;
 
             // Fetch Workouts
-            const { data: workoutData } = await supabase
-                .from('workouts')
-                .select('*')
-                .eq('user_id', user.id)
-                .order('workout_date', { ascending: true }); // Get all for client-side aggregation
+            // Get all for client-side aggregation (1000건이 넘어도 최신 기록이 빠지지 않도록 나눠서 조회)
+            let workoutData: Workout[] = [];
+            try {
+                workoutData = await fetchAllRows<Workout>((from, to) => supabase
+                    .from('workouts')
+                    .select('*')
+                    .eq('user_id', user.id)
+                    .order('workout_date', { ascending: true })
+                    .order('id')
+                    .range(from, to));
+            } catch (error) {
+                console.error('Error fetching workouts:', error);
+                notifications.show({ title: '오류', message: '운동 기록을 불러오지 못했습니다', color: 'red' });
+            }
 
             // Fetch Goals (올해 적용되는 목표만: 내년 예약 목표 제외)
             const { data: goalData } = await supabase
@@ -463,11 +478,12 @@ export function MyWorkoutTab() {
                 .select('*')
                 .eq('user_id', user.id);
 
-            setWorkouts(workoutData || []);
+            setWorkouts(workoutData);
+            setAllGoals(goalData || []);
             setGoals(selectEffectiveGoals(goalData || []));
 
             // Smart Default Activity: Set to latest workout type
-            if (workoutData && workoutData.length > 0) {
+            if (workoutData.length > 0) {
                 // Since requested 'ascending: true', the last one is the latest
                 const latestWorkout = workoutData[workoutData.length - 1];
                 setActivityType(latestWorkout.workout_type);
@@ -792,6 +808,11 @@ export function MyWorkoutTab() {
 
         return chartData;
     }, [goals, workouts, activityType]);
+
+    // 지난 연도 달성률을 볼 수 있는 가장 이른 연도 (workouts는 날짜 오름차순)
+    const firstWorkoutYear = workouts.length > 0
+        ? Math.min(Number(workouts[0].workout_date.slice(0, 4)), thisYear)
+        : thisYear;
 
     // Check if any goal is missing
     const hasAnyMissingGoal = useMemo(() => {
@@ -1494,7 +1515,17 @@ export function MyWorkoutTab() {
 
             {/* Chart 2: Goal Dashboard (Concentric Rings) */}
             <Box>
-                <Text fw={600} size="lg" mb="sm">🎯 목표 달성률</Text>
+                <Group justify="space-between" mb="sm">
+                    <Text fw={600} size="lg">🎯 목표 달성률</Text>
+                    {firstWorkoutYear < thisYear && (
+                        <YearStepper value={goalViewYear} onChange={setGoalViewYear} min={firstWorkoutYear} max={thisYear} />
+                    )}
+                </Group>
+                {goalViewYear < thisYear ? (
+                <Card withBorder radius="md" p="md">
+                    <PastYearGoals year={goalViewYear} workouts={workouts} goals={allGoals} />
+                </Card>
+                ) : (
                 <Card withBorder radius="md" p="md">
                     <Group justify="space-around" align="center" wrap="nowrap">
                         <div style={{ width: '100%', maxWidth: 300, height: 300, position: 'relative' }}>
@@ -1617,6 +1648,7 @@ export function MyWorkoutTab() {
                         </Button>
                     </Center>
                 </Card>
+                )}
             </Box>
 
             {/* Floating Add Workout Button */}

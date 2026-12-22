@@ -8,6 +8,7 @@ import { useForm } from '@mantine/form';
 import { notifications } from '@mantine/notifications';
 import { createClient } from '@/lib/supabase/client';
 import { currentGoalYear } from '@/lib/goals';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { UserProfile, PersonalGoal } from '@/types';
 import { WORKOUT_TYPES } from '@/lib/utils/constants';
@@ -324,23 +325,22 @@ function ProfileContent() {
 
         setLoading(true);
         try {
-            let query = supabase
-                .from('workouts')
-                .select('*')
-                .eq('user_id', profile.id)
-                .order('workout_date', { ascending: false });
+            const data = await fetchAllRows<any>((from, to) => {
+                let query = supabase
+                    .from('workouts')
+                    .select('*')
+                    .eq('user_id', profile.id);
 
-            if (useDateRange && start && end) {
-                const startDate = dayjs(start).format('YYYY-MM-DD');
-                const endDate = dayjs(end).format('YYYY-MM-DD');
-                query = query.gte('workout_date', startDate).lte('workout_date', endDate);
-            }
+                if (useDateRange && start && end) {
+                    const startDate = dayjs(start).format('YYYY-MM-DD');
+                    const endDate = dayjs(end).format('YYYY-MM-DD');
+                    query = query.gte('workout_date', startDate).lte('workout_date', endDate);
+                }
 
-            const { data, error } = await query;
+                return query.order('workout_date', { ascending: false }).order('id').range(from, to);
+            });
 
-            if (error) throw error;
-
-            if (!data || data.length === 0) {
+            if (data.length === 0) {
                 notifications.show({ message: '기록된 운동 데이터가 없습니다', color: 'blue' });
                 return;
             }
