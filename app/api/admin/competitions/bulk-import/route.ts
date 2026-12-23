@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
-import * as XLSX from 'xlsx';
+import { cellText, parseImportDate, parseImportTime, readImportRows, type ImportRow } from '@/lib/utils/competition-import';
 
 export async function POST(request: NextRequest) {
     try {
@@ -36,15 +36,12 @@ export async function POST(request: NextRequest) {
         }
 
         const fileName = file.name.toLowerCase();
-        let rows: Record<string, string>[] = [];
+        let rows: ImportRow[] = [];
 
         const buffer = Buffer.from(await file.arrayBuffer());
 
         if (fileName.endsWith('.csv') || fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
-            const workbook = XLSX.read(buffer, { type: 'buffer' });
-            const sheetName = workbook.SheetNames[0];
-            const sheet = workbook.Sheets[sheetName];
-            rows = XLSX.utils.sheet_to_json<Record<string, string>>(sheet, { defval: '' });
+            rows = readImportRows(buffer, fileName.endsWith('.csv'));
         } else {
             return NextResponse.json({ error: 'Unsupported file format. Use .csv or .xlsx' }, { status: 400 });
         }
@@ -61,15 +58,16 @@ export async function POST(request: NextRequest) {
             const rowNum = i + 2; // 1-indexed + header row
 
             // Map column names (support both Korean and English)
-            const competitionType = (row['competition_type'] || row['대회유형'] || '').toLowerCase().trim();
-            const name = (row['name'] || row['대회명'] || '').trim();
-            const abbreviation = (row['abbreviation'] || row['약어'] || '').trim() || null;
-            const startDate = (row['start_date'] || row['시작일'] || '').trim();
-            const endDate = (row['end_date'] || row['종료일'] || '').trim() || startDate;
-            const startTime = (row['start_time'] || row['출발시간'] || '').trim() || null;
-            const location = (row['location'] || row['장소'] || '').trim();
-            const homepageUrl = (row['homepage_url'] || row['홈페이지'] || '').trim() || null;
-            const memo = (row['memo'] || row['메모'] || '').trim() || null;
+            const competitionType = cellText(row['competition_type'] || row['대회유형']).toLowerCase();
+            const name = cellText(row['name'] || row['대회명']);
+            const abbreviation = cellText(row['abbreviation'] || row['약어']) || null;
+            const startDateCell = row['start_date'] || row['시작일'];
+            const endDateCell = row['end_date'] || row['종료일'];
+            // 0은 엑셀의 자정(00:00)이므로 빈 값과 구분한다
+            const startTimeCell = row['start_time'] ?? row['출발시간'];
+            const location = cellText(row['location'] || row['장소']);
+            const homepageUrl = cellText(row['homepage_url'] || row['홈페이지']) || null;
+            const memo = cellText(row['memo'] || row['메모']) || null;
 
             // Validation
             if (!competitionType || !validTypes.includes(competitionType)) {
@@ -80,7 +78,7 @@ export async function POST(request: NextRequest) {
                 results.errors.push({ row: rowNum, reason: 'name is required' });
                 continue;
             }
-            if (!startDate) {
+            if (!cellText(startDateCell)) {
                 results.errors.push({ row: rowNum, reason: 'start_date is required' });
                 continue;
             }
@@ -89,15 +87,20 @@ export async function POST(request: NextRequest) {
                 continue;
             }
 
-            // Date validation
-            const parsedStart = new Date(startDate);
-            const parsedEnd = new Date(endDate);
-            if (isNaN(parsedStart.getTime())) {
-                results.errors.push({ row: rowNum, reason: `Invalid start_date: "${startDate}"` });
+            // Date/time validation
+            const startDate = parseImportDate(startDateCell);
+            const endDate = cellText(endDateCell) ? parseImportDate(endDateCell) : startDate;
+            const startTime = cellText(startTimeCell) ? parseImportTime(startTimeCell) : null;
+            if (!startDate) {
+                results.errors.push({ row: rowNum, reason: `Invalid start_date: "${cellText(startDateCell)}"` });
                 continue;
             }
-            if (isNaN(parsedEnd.getTime())) {
-                results.errors.push({ row: rowNum, reason: `Invalid end_date: "${endDate}"` });
+            if (!endDate) {
+                results.errors.push({ row: rowNum, reason: `Invalid end_date: "${cellText(endDateCell)}"` });
+                continue;
+            }
+            if (cellText(startTimeCell) && !startTime) {
+                results.errors.push({ row: rowNum, reason: `Invalid start_time: "${cellText(startTimeCell)}"` });
                 continue;
             }
 
